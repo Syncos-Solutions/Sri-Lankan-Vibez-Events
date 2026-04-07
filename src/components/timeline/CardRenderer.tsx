@@ -1,7 +1,10 @@
 'use client'
 // src/components/timeline/CardRenderer.tsx
+// Smart sizing: videos + portrait images detect their own dimensions and
+// set the card height accordingly. Portrait content gets tall naturally;
+// landscape content stays compact. Everything is clamped to [180, 480] px.
 
-import { useRef, useState, useEffect } from 'react'
+import { useRef, useState, useEffect, useCallback } from 'react'
 import SafeImage from '@/components/ui/SafeImage'
 import { youTubeThumbnail } from '@/lib/youtube'
 import type { CardItem } from '@/types'
@@ -18,10 +21,28 @@ const BADGE: Record<string, { label: string; bg: string }> = {
   pinterest_video: { label: 'Video',    bg: '#e60023' },
 }
 
+// Card column is always 260 px wide.
+const CARD_W = 260
+
+/**
+ * Given the natural (or video) width and height of a media asset,
+ * return the ideal container height for a 260 px wide card.
+ * Clamped to [minH, maxH] so nothing looks broken.
+ */
+function idealHeight(
+  naturalW: number,
+  naturalH: number,
+  minH = 180,
+  maxH = 480,
+): number {
+  if (!naturalW || !naturalH) return 220
+  const raw = CARD_W * (naturalH / naturalW)
+  return Math.min(maxH, Math.max(minH, Math.round(raw)))
+}
+
 export default function CardRenderer({ item, isDark, onClick }: Props) {
   const badge = BADGE[item.type]
 
-  // Distinguish click from drag
   const downPos = useRef({ x: 0, y: 0 })
   function handlePointerDown(e: React.PointerEvent) {
     downPos.current = { x: e.clientX, y: e.clientY }
@@ -51,7 +72,9 @@ export default function CardRenderer({ item, isDark, onClick }: Props) {
         <span
           className="absolute top-2.5 right-2.5 z-10 px-2 py-0.5 rounded-full text-white text-[10px] font-semibold tracking-wide uppercase"
           style={{ background: badge.bg }}
-        >{badge.label}</span>
+        >
+          {badge.label}
+        </span>
       )}
       <CardFace item={item} isDark={isDark} />
     </div>
@@ -86,7 +109,7 @@ function CardText({ title, body, lines = 3 }: { title: string; body?: string; li
   )
 }
 
-/* ── Blog ── */
+/* ── Blog — fixed landscape height, no auto-resize needed ── */
 function BlogFace({ item }: { item: CardItem }) {
   return (
     <>
@@ -100,13 +123,36 @@ function BlogFace({ item }: { item: CardItem }) {
   )
 }
 
-/* ── Portrait ── */
+/* ── Portrait image — reads naturalWidth/naturalHeight and sizes itself ──
+   Default 290 px while the image loads (which is the typical portrait ratio).
+   Once the browser decodes dimensions it smoothly transitions to the real height.
+── */
 function PortraitFace({ item }: { item: CardItem }) {
+  const [h, setH]         = useState(290)
+  const [ready, setReady] = useState(false)
+
+  const onLoad = useCallback((e: React.SyntheticEvent<HTMLImageElement>) => {
+    const el = e.currentTarget
+    const computed = idealHeight(el.naturalWidth, el.naturalHeight, 200, 480)
+    setH(computed)
+    setReady(true)
+  }, [])
+
   return (
     <>
       {item.img && (
-        <div className="relative w-full" style={{ height: 290 }}>
-          <SafeImage src={item.img} alt={item.title} fill className="object-cover" sizes="260px" />
+        <div
+          className="relative w-full overflow-hidden"
+          style={{ height: h, transition: ready ? 'height 0.3s ease' : 'none' }}
+        >
+          <SafeImage
+            src={item.img}
+            alt={item.title}
+            fill
+            className="object-cover"
+            sizes="260px"
+            onLoad={onLoad}
+          />
         </div>
       )}
       <div className="p-3" style={{ borderTop: '1px solid rgba(128,128,128,0.15)' }}>
@@ -116,9 +162,8 @@ function PortraitFace({ item }: { item: CardItem }) {
   )
 }
 
-/* ── YouTube Video ── */
+/* ── YouTube Video — fixed thumbnail, no resize needed ── */
 function VideoFace({ item }: { item: CardItem }) {
-  // item.thumb is set by ItemForm when saving, but fall back to YouTube CDN
   const thumb = item.thumb || youTubeThumbnail(item.yt_id ?? '')
   return (
     <>
@@ -141,7 +186,7 @@ function VideoFace({ item }: { item: CardItem }) {
   )
 }
 
-/* ── Gallery ── */
+/* ── Gallery — fixed 2×2 grid ── */
 function GalleryFace({ item }: { item: CardItem }) {
   const imgs = item.imgs ?? []
   return (
@@ -193,22 +238,14 @@ function StoryFace({ item }: { item: CardItem }) {
             <div className="w-12 h-12 rounded-full overflow-hidden relative">
               {preview
                 ? <SafeImage src={preview} alt="" fill className="object-cover" sizes="48px" />
-                : <div className="w-full h-full" style={{ background: '#eb5a02' }} />
-              }
+                : <div className="w-full h-full" style={{ background: '#eb5a02' }} />}
             </div>
           </div>
         </div>
         <div className="absolute top-2 left-2 right-2 flex gap-1">
           {slides.map((_, i) => (
-            <div
-              key={i}
-              className="flex-1 rounded-full"
-              style={{
-                height: 3,
-                background: i === cur ? '#eb5a02' : 'rgba(255,255,255,0.35)',
-                transition: 'background 0.3s',
-              }}
-            />
+            <div key={i} className="flex-1 rounded-full"
+              style={{ height: 3, background: i === cur ? '#eb5a02' : 'rgba(255,255,255,0.35)', transition: 'background 0.3s' }} />
           ))}
         </div>
       </div>
@@ -239,29 +276,95 @@ function DocFace({ item }: { item: CardItem }) {
   )
 }
 
-/* ── Pinterest auto-play video ── */
+/* ── Pinterest / UploadThing auto-play video ─────────────────────────────────
+   Strategy:
+   1. Render the <video> hidden at height 0 while metadata loads.
+   2. On `loadedmetadata`, read videoWidth × videoHeight, compute ideal
+      card height, then reveal with a smooth transition.
+   3. If the video is already cached (readyState >= HAVE_METADATA),
+      the effect fires immediately so there's no flash.
+
+   Result:
+     • 9:16 portrait (1080×1920) → ~462 px tall  (clamped to 460)
+     • 1:1 square    (1080×1080) → 260 px
+     • 16:9 landscape(1920×1080) → ~146 px        (clamped to 180)
+────────────────────────────────────────────────────────────────────────────── */
 function PinterestVideoFace({ item }: { item: CardItem }) {
+  const videoRef          = useRef<HTMLVideoElement>(null)
+  const [h, setH]         = useState(0)       // 0 = hidden until measured
+  const [ready, setReady] = useState(false)
+
+  const measure = useCallback(() => {
+    const v = videoRef.current
+    if (!v || !v.videoWidth) return
+    setH(idealHeight(v.videoWidth, v.videoHeight, 180, 460))
+    setReady(true)
+  }, [])
+
+  // Fires when the browser has read width/height from the stream header
+  const onMeta = useCallback(() => {
+    measure()
+  }, [measure])
+
+  // Handle already-cached videos where metadata is available before mount
+  useEffect(() => {
+    const v = videoRef.current
+    if (!v) return
+    if (v.readyState >= 1) {
+      measure()
+    }
+  }, [measure])
+
   return (
     <>
-      <div className="relative w-full overflow-hidden" style={{ height: 200 }}>
+      {/* Outer wrapper: invisible (height 0) while measuring, then transitions in */}
+      <div
+        className="relative w-full overflow-hidden"
+        style={{
+          height: ready ? h : 0,
+          minHeight: ready ? h : 0,
+          transition: ready ? 'height 0.35s ease, min-height 0.35s ease' : 'none',
+          background: '#0a0a0a',
+        }}
+      >
         <video
+          ref={videoRef}
           src={item.video_url}
-          className="w-full h-full object-cover"
+          onLoadedMetadata={onMeta}
+          className="w-full h-full"
+          style={{ objectFit: 'cover', display: 'block' }}
           autoPlay
           loop={item.video_loop !== false}
           muted
           playsInline
         />
-        <div
-          className="absolute bottom-2 left-2 flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px]"
-          style={{ background: 'rgba(0,0,0,0.55)', color: 'rgba(255,255,255,0.7)' }}
-        >
-          <svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor">
-            <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z"/>
-          </svg>
-          Auto-play
-        </div>
+
+        {ready && (
+          <div
+            className="absolute bottom-2 left-2 flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px]"
+            style={{ background: 'rgba(0,0,0,0.60)', color: 'rgba(255,255,255,0.75)' }}
+          >
+            <svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z"/>
+            </svg>
+            Auto-play
+          </div>
+        )}
       </div>
+
+      {/* Show a skeleton while video dimensions load */}
+      {!ready && (
+        <div
+          className="w-full"
+          style={{
+            height: 220,
+            background: 'linear-gradient(90deg, #1a1a1a 25%, #252525 50%, #1a1a1a 75%)',
+            backgroundSize: '200% 100%',
+            animation: 'shimmer 1.4s infinite',
+          }}
+        />
+      )}
+
       <CardText title={item.title} body={item.body} />
     </>
   )

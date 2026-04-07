@@ -5,6 +5,11 @@
 @tailwind components;
 @tailwind utilities;
 
+@keyframes shimmer {
+  0%   { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
 :root {
   --font-playfair: 'Playfair Display', serif;
   --font-dm-sans:  'DM Sans', sans-serif;
