@@ -1,0 +1,114 @@
+/* src/app/globals.css */
+@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700;900&family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --font-playfair: 'Playfair Display', serif;
+  --font-dm-sans:  'DM Sans', sans-serif;
+  --orange: #eb5a02;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  height: 100%;
+  overflow: hidden;
+  font-family: var(--font-dm-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ── Dark mode (default) ── */
+html {
+  background: #000000;
+  color: #ffffff;
+}
+
+/* ── Light mode ── */
+html.light {
+  background: #ffffff;
+  color: #000000;
+}
+
+/* Scrollbars */
+::-webkit-scrollbar       { width: 4px; height: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #eb5a02; border-radius: 2px; }
+
+/* ── Story progress bar keyframe ── */
+@keyframes story-progress {
+  from { width: 0%; }
+  to   { width: 100%; }
+}
+
+/* ── Drag-prevention ── */
+.no-select {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* ── CARD BORDERS — FIX 4 ──
+   Dark: subtle white border + orange on hover
+   Light: visible dark border so cards are always visible */
+.card-shell {
+  border: 2px solid rgba(255, 255, 255, 0.10);
+  box-shadow: 0 2px 12px rgba(0,0,0,0.3);
+}
+html.light .card-shell {
+  border: 2px solid rgba(0, 0, 0, 0.18);
+  box-shadow: 0 2px 14px rgba(0,0,0,0.10);
+}
+.card-shell:hover {
+  border-color: #eb5a02 !important;
+  box-shadow: 0 8px 30px rgba(235,90,2,0.18) !important;
+}
+
+/* ── CARD TEXT — FIX 4 ──
+   In light mode all card text must be black */
+.card-title-text {
+  color: #ffffff;
+}
+html.light .card-title-text {
+  color: #000000;
+}
+.card-desc-text {
+  color: rgba(255,255,255,0.52);
+}
+html.light .card-desc-text {
+  color: rgba(0,0,0,0.55);
+}
+
+/* ── HEADER / RAIL dividers — FIX 4 ── */
+.header-border {
+  border-bottom: 2px solid #eb5a02;
+}
+.rail-border {
+  border-bottom: 1px solid rgba(255,255,255,0.10);
+}
+html.light .rail-border {
+  border-bottom: 1px solid rgba(0,0,0,0.12);
+}
+
+/* ── MODAL shell ── */
+.modal-shell {
+  background: #111111;
+  border: 1px solid rgba(255,255,255,0.12);
+}
+html.light .modal-shell {
+  background: #ffffff;
+  border: 1px solid rgba(0,0,0,0.12);
+}
+.modal-title-text { color: #ffffff; }
+html.light .modal-title-text { color: #000000; }
+.modal-body-text  { color: rgba(255,255,255,0.65); }
+html.light .modal-body-text  { color: rgba(0,0,0,0.62); }
+
+/* ── Admin always dark ── */
+.admin-root {
+  background: #000000;
+  color: #ffffff;
+  min-height: 100vh;
+  overflow-y: auto;
+}
